@@ -1,51 +1,94 @@
-
-name: Daily Project Update
+name: Daily Project Maintenance
 
 on:
   schedule:
-    - cron: "*/30 * * * *"
+    # 08:00 Pakistan Standard Time (UTC+5)
+    - cron: "0 3 * * *"
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: daily-project-update-main
+  group: daily-project-maintenance-main
   cancel-in-progress: false
 
 jobs:
-  update:
+  maintenance:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
+      - name: Check out main
         uses: actions/checkout@v4
         with:
           ref: main
           fetch-depth: 0
-          persist-credentials: true
 
-      - name: Update project file
+      - name: Run repository health checks
+        id: checks
+        shell: bash
         run: |
-          echo "Last update: $(date -u)" > daily-update.txt
+          set -u
 
-      - name: Commit and push changes
+          FILE_COUNT="$(git ls-files | wc -l | tr -d ' ')"
+          LAST_COMMIT="$(git log -1 --format='%h %s')"
+
+          if git show --format= --check HEAD; then
+            WHITESPACE_STATUS="PASS"
+          else
+            WHITESPACE_STATUS="REVIEW"
+          fi
+
+          {
+            echo "file_count=$FILE_COUNT"
+            echo "last_commit<<EOF"
+            echo "$LAST_COMMIT"
+            echo "EOF"
+            echo "whitespace_status=$WHITESPACE_STATUS"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Write daily maintenance report
+        shell: bash
         run: |
-          git config user.name "mubasherdevv"
-          git config user.email "whatsappbot11@hotmail.com"
+          set -euo pipefail
+          mkdir -p reports/daily
+          REPORT_DATE="$(date -u +'%Y-%m-%d')"
+          REPORT_TIME="$(date -u +'%Y-%m-%d %H:%M UTC')"
 
-          git add daily-update.txt
+          cat > "reports/daily/${REPORT_DATE}.md" <<EOF
+          # Daily Repository Maintenance — ${REPORT_DATE}
+
+          - Generated: ${REPORT_TIME}
+          - Repository: ${GITHUB_REPOSITORY}
+          - Branch: main
+          - Workflow run: [${GITHUB_RUN_ID}](https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})
+          - Tracked files: ${{ steps.checks.outputs.file_count }}
+          - Latest commit before this report: ${{ steps.checks.outputs.last_commit }}
+          - Latest commit whitespace check: ${{ steps.checks.outputs.whitespace_status }}
+
+          ## Checks
+
+          - Git repository checkout: passed
+          - Tracked-file inventory: completed
+          - Latest commit whitespace check: ${{ steps.checks.outputs.whitespace_status }}
+
+          ## Notes
+
+          This report records repository maintenance checks. It does not claim that application tests ran; add a project-specific test command when this repository contains an application or test suite.
+          EOF
+
+      - name: Commit and push the daily report
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add reports/daily/
 
           if git diff --cached --quiet; then
-            echo "No changes to commit"
+            echo "No new daily report to commit."
             exit 0
           fi
 
-          git commit -m "chore: automated project update"
-
-          git fetch origin main
-          git rebase origin/main
-
+          git commit -m "docs: add daily repository maintenance report"
           git push origin HEAD:main
-        env:
-          GIT_TERMINAL_PROMPT: 0
