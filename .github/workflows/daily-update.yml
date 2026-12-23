@@ -3,7 +3,7 @@ name: Daily Project Update
 
 on:
   schedule:
-    - cron: "*/30 * * * *"
+    - cron: "*/5 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -23,7 +23,6 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-          persist-credentials: true
 
       - name: Update project file
         run: |
@@ -42,10 +41,5 @@ jobs:
           fi
 
           git commit -m "chore: automated project update"
-
-          git fetch origin main
-          git rebase origin/main
-
-          git push origin HEAD:main
-        env:
-          GIT_TERMINAL_PROMPT: 0
+          git pull --rebase origin main
+          git push origin main
